@@ -439,10 +439,39 @@ void Gfx::arc(float cx, float cy, float radius, float width, float from, float t
     SDL_RenderGeometry(renderer_, nullptr, vertices.data(), int(vertices.size()), indices.data(), int(indices.size()));
 }
 
+void Gfx::fillConvex(const std::vector<SDL_FPoint>& points, Color c)
+{
+    // Like fillRound: a fan, then a half-pixel fade outwards along each corner's outward direction.
+    float mx = 0, my = 0;
+    for (const SDL_FPoint& p : points)
+    {
+        mx += p.x / float(points.size());
+        my += p.y / float(points.size());
+    }
+    std::vector<SDL_Vertex> vertices { vertex(mx, my, c) };
+    std::vector<int> indices;
+    const int n = int(points.size());
+    for (int i = 0; i < n; i++)
+    {
+        float dx = points[i].x - mx, dy = points[i].y - my;
+        const float length = std::max(0.001f, std::hypot(dx, dy));
+        dx /= length;
+        dy /= length;
+        vertices.push_back(vertex(points[i].x - dx * 0.5f, points[i].y - dy * 0.5f, c));
+        vertices.push_back(vertex(points[i].x + dx * 0.7f, points[i].y + dy * 0.7f, c, 0));
+    }
+    for (int i = 0; i < n; i++)
+    {
+        const int a = 1 + i * 2, b = 1 + ((i + 1) % n) * 2;
+        indices.insert(indices.end(), { 0, a, b, a, a + 1, b, b, a + 1, b + 1 });
+    }
+    SDL_RenderGeometry(renderer_, nullptr, vertices.data(), int(vertices.size()), indices.data(), int(indices.size()));
+}
+
 void Gfx::logo(float cx, float cy, float radius, float turn, Color c)
 {
     // The same shape as assets/logo.svg: a dot between two arrows going round it.
-    const float ring = radius * 0.78f, width = radius * 0.17f;
+    const float ring = radius * 0.78f, width = radius * 0.18f;
     const auto at = [&](float degrees, float distance) {
         const float a = (degrees - 90) * PI / 180;
         return SDL_FPoint { cx + std::cos(a) * distance, cy + std::sin(a) * distance };
@@ -451,12 +480,11 @@ void Gfx::logo(float cx, float cy, float radius, float turn, Color c)
     for (float from : { 30.0f, 210.0f })
     {
         const float start = turn + from, end = start + 105;
-        arc(cx, cy, ring, width, start, end, c);
+        // The line runs a few degrees under the head, so no seam shows where they meet.
+        arc(cx, cy, ring, width, start, end + 4, c);
         const SDL_FPoint cap = at(start, ring);
         fillCircle(cap.x, cap.y, width / 2, c);
-        const SDL_FPoint tip = at(end + 22, ring), outer = at(end, ring + width * 1.35f), inner = at(end, ring - width * 1.35f);
-        const SDL_Vertex head[3] = { vertex(tip.x, tip.y, c), vertex(outer.x, outer.y, c), vertex(inner.x, inner.y, c) };
-        SDL_RenderGeometry(renderer_, nullptr, head, 3, nullptr, 0);
+        fillConvex({ at(end + 22, ring), at(end, ring + width * 1.35f), at(end, ring - width * 1.35f) }, c);
     }
 }
 

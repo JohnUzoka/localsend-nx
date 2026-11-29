@@ -127,6 +127,8 @@ class Gfx
         uint64_t used = 0;
     };
 
+    // A convex polygon with anti-aliased edges.
+    void fillConvex(const std::vector<SDL_FPoint>& points, Color c);
     TTF_Font* font(size_t face, int size, bool bold);
     // Splits `text` into runs each drawn with one face: Inter, or a fallback that has the glyphs.
     std::vector<std::pair<size_t, std::string>> runs(const std::string& text, int size);
