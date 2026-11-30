@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <cerrno>
 #include <cstring>
+#include <netdb.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -251,11 +252,14 @@ Conn::~Conn()
         ::close(fd_);
 }
 
-bool Conn::startTls(mbedtls_ssl_config* config, std::string& error)
+bool Conn::startTls(mbedtls_ssl_config* config, std::string& error, const std::string& hostname)
 {
-    if (int code = mbedtls_ssl_setup(&ssl_, config))
+    int setup = mbedtls_ssl_setup(&ssl_, config);
+    if (setup == 0 && !hostname.empty())
+        setup = mbedtls_ssl_set_hostname(&ssl_, hostname.c_str());
+    if (setup)
     {
-        error = tlsError("TLS setup", code);
+        error = tlsError("TLS setup", setup);
         return false;
     }
     mbedtls_ssl_set_bio(&ssl_, &fd_, bioSend, bioRecv, nullptr);
@@ -348,57 +352,88 @@ std::string Conn::peerFingerprint() const
     return cert ? certFingerprint(cert) : "";
 }
 
+namespace
+{
+    std::unique_ptr<Conn> connectTcp(const std::string& ip, uint16_t port, int timeoutMs, std::string& error)
+    {
+        sockaddr_in address {};
+        address.sin_family = AF_INET;
+        address.sin_port   = htons(port);
+        if (::inet_pton(AF_INET, ip.c_str(), &address.sin_addr) != 1)
+        {
+            error = "bad address " + ip;
+            return nullptr;
+        }
+        const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+        if (fd < 0)
+        {
+            error = std::string("socket: ") + std::strerror(errno);
+            return nullptr;
+        }
+        auto conn = std::make_unique<Conn>(fd);
+        conn->setPeerIp(ip);
+
+        // Non-blocking only for the connect, so it can time out.
+        const int flags = ::fcntl(fd, F_GETFL, 0);
+        ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+        if (::connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0)
+        {
+            if (errno != EINPROGRESS)
+            {
+                error = std::string("connect: ") + std::strerror(errno);
+                return nullptr;
+            }
+            pollfd entry {};
+            entry.fd     = fd;
+            entry.events = POLLOUT;
+            if (::poll(&entry, 1, timeoutMs) <= 0)
+            {
+                error = "connect: timed out";
+                return nullptr;
+            }
+            int socketError     = 0;
+            socklen_t errorSize = sizeof(socketError);
+            ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &errorSize);
+            if (socketError != 0)
+            {
+                error = std::string("connect: ") + std::strerror(socketError);
+                return nullptr;
+            }
+        }
+        ::fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
+        conn->setTimeout(15000); // for the handshake; callers set their own afterwards
+        return conn;
+    }
+
+    struct WebTls
+    {
+        mbedtls_x509_crt authorities;
+        mbedtls_ssl_config config;
+        bool ready = false;
+        WebTls()
+        {
+            mbedtls_x509_crt_init(&authorities);
+            mbedtls_ssl_config_init(&config);
+        }
+        ~WebTls()
+        {
+            mbedtls_ssl_config_free(&config);
+            mbedtls_x509_crt_free(&authorities);
+        }
+    };
+
+    WebTls& webTls()
+    {
+        static WebTls instance;
+        return instance;
+    }
+} // namespace
+
 std::unique_ptr<Conn> connectTo(Identity& identity, const std::string& ip, uint16_t port, bool https,
     const std::string& pin, int timeoutMs, std::string& error)
 {
-    sockaddr_in address {};
-    address.sin_family = AF_INET;
-    address.sin_port   = htons(port);
-    if (::inet_pton(AF_INET, ip.c_str(), &address.sin_addr) != 1)
-    {
-        error = "bad address " + ip;
-        return nullptr;
-    }
-    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0)
-    {
-        error = std::string("socket: ") + std::strerror(errno);
-        return nullptr;
-    }
-    auto conn = std::make_unique<Conn>(fd);
-    conn->setPeerIp(ip);
-
-    // Non-blocking only for the connect, so it can time out.
-    const int flags = ::fcntl(fd, F_GETFL, 0);
-    ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-    if (::connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0)
-    {
-        if (errno != EINPROGRESS)
-        {
-            error = std::string("connect: ") + std::strerror(errno);
-            return nullptr;
-        }
-        pollfd entry {};
-        entry.fd     = fd;
-        entry.events = POLLOUT;
-        if (::poll(&entry, 1, timeoutMs) <= 0)
-        {
-            error = "connect: timed out";
-            return nullptr;
-        }
-        int socketError     = 0;
-        socklen_t errorSize = sizeof(socketError);
-        ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &errorSize);
-        if (socketError != 0)
-        {
-            error = std::string("connect: ") + std::strerror(socketError);
-            return nullptr;
-        }
-    }
-    ::fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
-    conn->setTimeout(15000); // for the handshake; callers set their own afterwards
-
-    if (https)
+    auto conn = connectTcp(ip, port, timeoutMs, error);
+    if (conn && https)
     {
         if (!conn->startTls(identity.clientConfig(), error))
             return nullptr;
@@ -408,6 +443,59 @@ std::unique_ptr<Conn> connectTo(Identity& identity, const std::string& ip, uint1
             return nullptr;
         }
     }
+    return conn;
+}
+
+bool setWebCertificates(const std::string& caPath, std::string& error)
+{
+    WebTls& web = webTls();
+    if (web.ready)
+        return true;
+    std::string bundle;
+    if (!readFile(caPath, bundle))
+    {
+        error = "no certificate list at " + caPath;
+        return false;
+    }
+    // A positive result counts certificates mbedtls could not read; the rest still count.
+    int code = mbedtls_x509_crt_parse(&web.authorities, reinterpret_cast<const unsigned char*>(bundle.c_str()), bundle.size() + 1);
+    if (code >= 0)
+        code = mbedtls_ssl_config_defaults(&web.config, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
+    if (code < 0)
+    {
+        error = tlsError("reading the certificate list", code);
+        return false;
+    }
+    mbedtls_ssl_conf_rng(&web.config, rng, nullptr);
+    mbedtls_ssl_conf_min_version(&web.config, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
+    mbedtls_ssl_conf_authmode(&web.config, MBEDTLS_SSL_VERIFY_REQUIRED);
+    mbedtls_ssl_conf_ca_chain(&web.config, &web.authorities, nullptr);
+    web.ready = true;
+    return true;
+}
+
+std::unique_ptr<Conn> connectHost(const std::string& host, uint16_t port, int timeoutMs, std::string& error)
+{
+    if (!webTls().ready)
+    {
+        error = "no certificate list";
+        return nullptr;
+    }
+    addrinfo hints {};
+    hints.ai_family   = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* found   = nullptr;
+    if (::getaddrinfo(host.c_str(), nullptr, &hints, &found) != 0 || !found)
+    {
+        error = "can't find " + host;
+        return nullptr;
+    }
+    char ip[INET_ADDRSTRLEN] = {};
+    ::inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(found->ai_addr)->sin_addr, ip, sizeof(ip));
+    ::freeaddrinfo(found);
+    auto conn = connectTcp(ip, port, timeoutMs, error);
+    if (conn && !conn->startTls(&webTls().config, error, host))
+        return nullptr;
     return conn;
 }
 

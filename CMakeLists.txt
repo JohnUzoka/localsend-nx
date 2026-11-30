@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.13)
 
-project(localsend VERSION 0.2.0 LANGUAGES C CXX)
+project(localsend VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

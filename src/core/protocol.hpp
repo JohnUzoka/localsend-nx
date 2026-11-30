@@ -27,6 +27,12 @@ struct Settings
     bool autoAccept = false;
     // Senders must give it when set.
     std::string pin;
+    // Where the Send tab's Media card opens: the console's screenshots and videos by default.
+    std::string albumDir;
+    // Ask GitHub for a newer release at start.
+    bool checkUpdates = true;
+    // "system" (the console's theme), "dark" or "light".
+    std::string theme = "system";
 };
 
 // Settings are read from network threads, so they are handed out as copies.

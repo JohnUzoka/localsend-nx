@@ -76,6 +76,7 @@ void App::setSelection(std::vector<std::string> files)
 
 int App::run()
 {
+    applyTheme();
     std::string error;
     if (!ui_.init(error))
     {
@@ -85,8 +86,7 @@ int App::run()
     start();
     pages_.push_back(mainPage());
 
-    bool running = true;
-    while (running)
+    while (running_)
     {
         std::vector<Button> pressed;
         if (!ui_.poll(pressed))
@@ -117,7 +117,7 @@ int App::run()
                     break;
                 case Button::Plus:
                     if (pages_.size() == 1)
-                        running = false;
+                        running_ = false;
                     break;
                 default: break;
             }
@@ -194,6 +194,11 @@ void App::drawFooter(const std::vector<Hint>& hints)
 
 void App::start()
 {
+    std::string error;
+    if (!setWebCertificates(resourceDir() + "certs/cacert.pem", error))
+        log("updates: %s", error.c_str());
+    if (settings().checkUpdates)
+        checkForUpdates(true);
     setup_ = std::thread([this] {
         std::string error;
         const bool ok = identity_.loadOrCreate(dataDir(), error);
@@ -211,11 +216,118 @@ void App::start()
 
 void App::shutdown()
 {
+    stopUpdate_ = true;
+    if (updateThread_.joinable())
+        updateThread_.join();
     if (setup_.joinable())
         setup_.join();
     pages_.clear(); // a send in progress stops here
     server_.reset();
     discovery_.reset();
+}
+
+void App::applyTheme()
+{
+    const std::string theme = settings().theme;
+    palette::apply(theme == "dark" || (theme != "light" && palette::systemIsDark()));
+}
+
+void App::checkForUpdates(bool quiet)
+{
+    if (update_.state == Update::State::Checking || update_.state == Update::State::Downloading ||
+        update_.state == Update::State::Installed)
+        return;
+    if (updateThread_.joinable())
+        updateThread_.join();
+    update_.state = Update::State::Checking;
+    updateThread_ = std::thread([this, quiet] {
+        update::Release release;
+        std::string error;
+        const bool found = update::latest(release, error);
+        post([this, quiet, found, release, error] {
+            update_.release = release;
+            update_.message = error;
+            if (!found)
+                update_.state = Update::State::Failed;
+            else if (update::compareVersions(release.tag, LOCALSEND_SWITCH_VERSION) > 0)
+            {
+                update_.state = Update::State::Available;
+                toast("LocalSend " + release.tag + " is available: Settings › Updates.");
+            }
+            else
+                update_.state = Update::State::UpToDate;
+            if (!quiet && update_.state == Update::State::UpToDate)
+                toast("LocalSend is up to date.");
+        });
+    });
+}
+
+void App::installUpdate()
+{
+    if (update_.state != Update::State::Available || selfPath_.empty())
+        return;
+    if (updateThread_.joinable())
+        updateThread_.join();
+    update_.state = Update::State::Downloading;
+    updateDone_   = 0;
+    updateTotal_  = update_.release.size;
+    setBusy(true);
+    updateThread_ = std::thread([this, release = update_.release] {
+        std::string error;
+        const bool ok = update::download(release, selfPath_ + ".download", [this](uint64_t done, uint64_t total) {
+            updateDone_  = done;
+            updateTotal_ = total;
+            return !stopUpdate_.load();
+        }, error);
+        post([this, ok, error] { finishUpdate(ok, error); });
+    });
+}
+
+void App::finishUpdate(bool ok, const std::string& error)
+{
+    setBusy(false);
+    const std::string fresh = selfPath_ + ".download", old = selfPath_ + ".old";
+    std::string problem     = error;
+    if (ok)
+    {
+        // The running .nro stays open while its romfs is mounted, and the console won't rename an open file. The
+        // fonts and certificates are already in memory, so the romfs can go for the swap. FAT can't rename over a
+        // file: the old one moves aside first.
+#ifdef __SWITCH__
+        romfsExit();
+#endif
+        std::remove(old.c_str());
+        if (std::rename(selfPath_.c_str(), old.c_str()) != 0)
+            problem = "Couldn't move the old version aside.";
+        else if (std::rename(fresh.c_str(), selfPath_.c_str()) != 0)
+        {
+            problem = "Couldn't put the new version in place.";
+            std::rename(old.c_str(), selfPath_.c_str());
+        }
+        else
+            std::remove(old.c_str());
+#ifdef __SWITCH__
+        romfsInit();
+#endif
+    }
+    if (!problem.empty())
+    {
+        std::remove(fresh.c_str());
+        update_.state   = Update::State::Failed;
+        update_.message = problem;
+        return;
+    }
+    update_.state = Update::State::Installed;
+}
+
+void App::restart()
+{
+#ifdef __SWITCH__
+    // The homebrew loader starts this path next; without one (an installed forwarder), start it again by hand.
+    if (envHasNextLoad())
+        envSetNextLoad(selfPath_.c_str(), selfPath_.c_str());
+#endif
+    running_ = false;
 }
 
 void App::restartNetwork()

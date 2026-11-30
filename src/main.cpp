@@ -36,7 +36,7 @@ extern "C" void userAppExit()
 }
 #endif
 
-int main(int, char**)
+int main(int argc, char** argv)
 {
     ls::loadSettings();
     // The log goes next to the settings, kept from the last start only.
@@ -52,6 +52,10 @@ int main(int, char**)
             std::fflush(logFile);
         }
     };
+    // The homebrew loader passes the .nro's own path: an update replaces that file.
+    const std::string self = argc > 0 && argv[0] ? argv[0] : "";
+    if (self.rfind("sdmc:/", 0) == 0 && self.size() > 4 && ls::toLower(self.substr(self.size() - 4)) == ".nro")
+        ls::ui::App::get().setSelfPath(self);
     const int code = ls::ui::App::get().run();
     if (logFile)
         std::fclose(logFile);

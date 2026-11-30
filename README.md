@@ -3,19 +3,26 @@
 A native Switch homebrew app (`.nro`) that speaks the [LocalSend protocol](https://github.com/localsend/protocol)
 v2.2, so a Switch can swap files and text messages with the [LocalSend](https://localsend.org) apps on phones and
 computers. It is an independent C++ implementation on libnx, with mbedtls for TLS and a small SDL2 interface in the
-style of LocalSend's (rail with Receive, Send and Settings; teal Material 3 colours; the Inter font, plus the console's
-fonts for names in other scripts).
+style of LocalSend's (rail with Receive, Send and Settings; teal Material 3 colours in dark or light; the Inter font,
+plus the console's fonts for names in other scripts).
 
 This is an unofficial client: it is not made or endorsed by the LocalSend project, and contains none of its code or
 artwork.
+
+| Receive | Send |
+|---|---|
+| ![Receive tab](docs/screenshots/receive.png) | ![Send tab with two screenshots picked and a device found](docs/screenshots/send.png) |
+
+![Settings in the light theme](docs/screenshots/settings-light.png)
 
 ## What it does
 
 - **Receive** files and text messages. The Switch appears in other devices' LocalSend lists. Received files go to
   `sdmc:/LocalSend` (you can change this). Each request asks you to accept, unless Quick Save is on. You can also set a
   PIN that senders must enter.
-- **Send** files from the SD card (with a shortcut to the screenshot and video album) or a typed message to any
-  device LocalSend finds. If the receiver asks for a PIN, the Switch keyboard opens.
+- **Send** files from the SD card or a typed message to any device LocalSend finds. The Media card opens the
+  screenshot and video album (`sdmc:/Nintendo/Album`, or any folder you set). If the receiver asks for a PIN, the
+  Switch keyboard opens.
 - **Discovery** works like the official app: multicast announcements on `224.0.0.167:53317`, answered with an HTTP
   register request. "Scan network" (Y) also asks every address of the local /24 directly, for networks that drop
   multicast.
@@ -24,15 +31,21 @@ artwork.
   certificate, which current LocalSend versions require. It also checks each peer's certificate against the
   fingerprint the peer announced. The key is generated on first start, which takes a few seconds, and is kept in
   `sdmc:/config/localsend`.
+- **Updates** come from this repository's GitHub releases. At start (unless turned off) the app asks GitHub for the
+  newest release; Settings › Updates shows it, downloads `localsend.nro`, checks its size and SHA-256, puts it in place
+  of the running copy and restarts. GitHub is reached over HTTPS with certificates checked against the Mozilla CA list
+  in `resources/certs`.
+- **Theme**: dark or light, or the same as the console's (Basic Black or Basic White).
 
 Not included: the browser download link ("share via link"), WebRTC, IPv6, and sending whole folders. Only one
 transfer runs at a time, as in the official app.
 
 ## Running it
 
-Copy `localsend.nro` to `sdmc:/switch/` and start it from the homebrew menu. Launch the menu through a game
-(hold R while starting one) rather than the album: applet mode gives homebrew only a small share of the network
-sockets and memory. The console doesn't dim or sleep while a transfer runs.
+Download `localsend.nro` from the [releases](https://github.com/JohnUzoka/localsend-nx/releases), copy it to
+`sdmc:/switch/localsend/` and start it from the homebrew menu; later versions install from inside the app. Launch the
+menu through a game (hold R while starting one) rather than the album: applet mode gives homebrew only a small share
+of the network sockets and memory. The console doesn't dim or sleep while a transfer runs.
 
 Controls: the D-pad or left stick moves, A selects, B goes back, L/R switch tabs, + quits. The touch screen works
 too (tap to select, drag lists). In the file picker, Y picks every file in the folder and X finishes.
@@ -60,11 +73,12 @@ builds mbedtls 2.28 from source to match the version devkitPro ships.
 - `src/ui/`: the interface. `gfx` draws (shapes, text with font fallback, Material icons, the logo), `ui` handles
   input, focus and scrolling for immediate-mode pages, `app` runs the loop and holds the state, and `pages` has every
   screen: the main rail and tabs, the file picker, the transfer screens and the dialogs.
-- `resources/`: the romfs: Inter, Material Icons and the homebrew menu icon.
+- `resources/`: the romfs: Inter, Material Icons, the CA certificates and the homebrew menu icon.
+- `docs/screenshots/`: the pictures above, from the desktop build.
 - `assets/`: the logo and the menu icon as SVG, the sources of `Gfx::logo` and `resources/icon/icon.jpg`.
 
 ## License
 
 MIT, see [LICENSE](LICENSE). Bundled third-party files keep their own licenses: Inter (SIL Open Font License,
-`resources/font/Inter-LICENSE.txt`), Material Icons (Apache 2.0, `resources/material/LICENSE.txt`) and nlohmann/json
-(MIT, `third_party/nlohmann/LICENSE.MIT`).
+`resources/font/Inter-LICENSE.txt`), Material Icons (Apache 2.0, `resources/material/LICENSE.txt`), nlohmann/json
+(MIT, `third_party/nlohmann/LICENSE.MIT`) and the CA certificates (from Mozilla via curl.se, MPL 2.0).

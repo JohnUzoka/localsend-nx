@@ -27,10 +27,21 @@ namespace
 #endif
     }
 
+    std::string defaultAlbumDir()
+    {
+#ifdef __SWITCH__
+        return "sdmc:/Nintendo/Album";
+#else
+        const char* home = std::getenv("HOME");
+        return home ? home : "/";
+#endif
+    }
+
     nlohmann::json settingsJson(const Settings& s)
     {
         return { { "alias", s.alias }, { "port", s.port }, { "https", s.https }, { "saveDir", s.saveDir },
-            { "autoAccept", s.autoAccept }, { "pin", s.pin } };
+            { "albumDir", s.albumDir }, { "autoAccept", s.autoAccept }, { "pin", s.pin },
+            { "checkUpdates", s.checkUpdates }, { "theme", s.theme } };
     }
 } // namespace
 
@@ -72,12 +83,16 @@ void loadSettings()
         {
             try
             {
-                loaded.alias      = text(json, "alias");
-                loaded.port       = json.value("port", DEFAULT_PORT);
-                loaded.https      = json.value("https", true);
-                loaded.saveDir    = text(json, "saveDir");
-                loaded.autoAccept = json.value("autoAccept", false);
-                loaded.pin        = text(json, "pin");
+                loaded.alias        = text(json, "alias");
+                loaded.port         = json.value("port", DEFAULT_PORT);
+                loaded.https        = json.value("https", true);
+                loaded.saveDir      = text(json, "saveDir");
+                loaded.autoAccept   = json.value("autoAccept", false);
+                loaded.pin          = text(json, "pin");
+                loaded.albumDir     = text(json, "albumDir");
+                loaded.checkUpdates = json.value("checkUpdates", true);
+                if (!text(json, "theme").empty())
+                    loaded.theme = text(json, "theme");
             }
             catch (const nlohmann::json::exception& error)
             {
@@ -92,6 +107,8 @@ void loadSettings()
         loaded.saveDir = defaultSaveDir();
     if (loaded.port == 0)
         loaded.port = DEFAULT_PORT;
+    if (loaded.albumDir.empty())
+        loaded.albumDir = defaultAlbumDir();
     if (fresh)
         updateSettings(loaded);
     else

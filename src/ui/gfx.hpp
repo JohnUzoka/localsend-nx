@@ -18,23 +18,18 @@ struct Color
     uint8_t r, g, b, a = 255;
 };
 
-// LocalSend's dark Material 3 palette (teal seed).
+// Material 3 colours from a teal seed, in a dark and a light version; apply() picks one.
 namespace palette
 {
-    constexpr Color background { 0x14, 0x19, 0x19 };
-    constexpr Color rail { 0x1A, 0x20, 0x20 };
-    constexpr Color card { 0x22, 0x2A, 0x2A };
-    constexpr Color cardHigh { 0x2C, 0x36, 0x36 };
-    constexpr Color primary { 0x4F, 0xD8, 0xCD };
-    constexpr Color onPrimary { 0x00, 0x37, 0x34 };
-    constexpr Color primaryContainer { 0x00, 0x50, 0x4C };
-    constexpr Color secondaryContainer { 0x32, 0x4B, 0x49 };
-    constexpr Color text { 0xE0, 0xE3, 0xE2 };
-    constexpr Color muted { 0xA8, 0xB4, 0xB2 };
-    constexpr Color outline { 0x5A, 0x66, 0x64 };
-    constexpr Color error { 0xFF, 0xB4, 0xAB };
-    constexpr Color scrim { 0, 0, 0, 160 };
+    extern Color background, rail, card, cardHigh, primary, onPrimary, primaryContainer, secondaryContainer, text, muted,
+        outline, error, scrim;
+    void apply(bool dark);
+    // The console's theme (Basic Black or Basic White); dark on a PC.
+    bool systemIsDark();
 } // namespace palette
+
+// The bundled files: the romfs on a Switch, resources/ next to the program on a PC.
+std::string resourceDir();
 
 // Material Icons code points.
 namespace icon

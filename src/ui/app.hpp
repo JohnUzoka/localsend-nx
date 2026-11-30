@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -11,6 +12,7 @@
 #include "core/discovery.hpp"
 #include "core/sender.hpp"
 #include "core/server.hpp"
+#include "core/update.hpp"
 #include "ui/ui.hpp"
 
 namespace ls::ui
@@ -60,12 +62,46 @@ class App
     void setSelection(std::vector<std::string> files);
     std::string message;
 
+    // Dark or light colours from settings().theme.
+    void applyTheme();
+
+    // This app's updates from GitHub.
+    struct Update
+    {
+        enum class State
+        {
+            Idle,
+            Checking,
+            UpToDate,
+            Available,
+            Failed,
+            Downloading,
+            Installed,
+        } state = State::Idle;
+        update::Release release;
+        std::string message; // why it failed
+    };
+    const Update& update() const { return update_; }
+    // Bytes of the update downloaded so far, and its size.
+    uint64_t updateDone() const { return updateDone_; }
+    uint64_t updateTotal() const { return updateTotal_; }
+    void checkForUpdates(bool quiet);
+    // Downloads the available release and puts it in place of the running .nro.
+    void installUpdate();
+    // Whether this copy can replace itself: the Switch build, started from an .nro on the SD card.
+    bool canInstallUpdate() const { return !selfPath_.empty(); }
+    void setSelfPath(const std::string& path) { selfPath_ = path; }
+    // Leaves, and has the homebrew loader start the new .nro when it can.
+    void restart();
+    void quit() { running_ = false; }
+
   private:
     App() = default;
     void start();
     void startNetwork();
     void shutdown();
     void drawFooter(const std::vector<Hint>& hints);
+    void finishUpdate(bool ok, const std::string& error);
 
     Ui ui_;
     std::vector<std::unique_ptr<Page>> pages_;
@@ -87,6 +123,13 @@ class App
     int busy_      = 0;
     std::vector<std::string> selection_;
     uint64_t selectionBytes_ = 0;
+
+    bool running_ = true;
+    std::string selfPath_;
+    Update update_;
+    std::thread updateThread_;
+    std::atomic<bool> stopUpdate_ { false };
+    std::atomic<uint64_t> updateDone_ { 0 }, updateTotal_ { 0 };
 };
 
 // Pages (pages.cpp)
@@ -97,5 +140,6 @@ std::unique_ptr<Page> receivePage();
 // `answer` is called once, with the user's choice.
 std::unique_ptr<Page> acceptDialog(const Device& sender, std::vector<FileMeta> files, std::function<void(bool)> answer);
 std::unique_ptr<Page> messageDialog(const std::string& title, const std::string& text);
+std::unique_ptr<Page> updatePage();
 
 } // namespace ls::ui

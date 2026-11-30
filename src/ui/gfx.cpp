@@ -11,6 +11,75 @@
 namespace ls::ui
 {
 
+namespace palette
+{
+    Color background, rail, card, cardHigh, primary, onPrimary, primaryContainer, secondaryContainer, text, muted, outline,
+        error, scrim;
+
+    void apply(bool dark)
+    {
+        if (dark)
+        {
+            background         = { 0x14, 0x19, 0x19 };
+            rail               = { 0x1A, 0x20, 0x20 };
+            card               = { 0x22, 0x2A, 0x2A };
+            cardHigh           = { 0x2C, 0x36, 0x36 };
+            primary            = { 0x4F, 0xD8, 0xCD };
+            onPrimary          = { 0x00, 0x37, 0x34 };
+            primaryContainer   = { 0x00, 0x50, 0x4C };
+            secondaryContainer = { 0x32, 0x4B, 0x49 };
+            text               = { 0xE0, 0xE3, 0xE2 };
+            muted              = { 0xA8, 0xB4, 0xB2 };
+            outline            = { 0x5A, 0x66, 0x64 };
+            error              = { 0xFF, 0xB4, 0xAB };
+            scrim              = { 0, 0, 0, 160 };
+        }
+        else
+        {
+            background         = { 0xF4, 0xFB, 0xF9 };
+            rail               = { 0xE9, 0xF1, 0xEF };
+            card               = { 0xE3, 0xEA, 0xE8 };
+            cardHigh           = { 0xD3, 0xDD, 0xDA };
+            primary            = { 0x00, 0x6A, 0x64 };
+            onPrimary          = { 0xFF, 0xFF, 0xFF };
+            primaryContainer   = { 0x9E, 0xF2, 0xEA };
+            secondaryContainer = { 0xC6, 0xE6, 0xE1 };
+            text               = { 0x16, 0x1D, 0x1C };
+            muted              = { 0x3F, 0x49, 0x47 };
+            outline            = { 0x8A, 0x94, 0x92 };
+            error              = { 0xBA, 0x1A, 0x1A };
+            scrim              = { 0, 0, 0, 110 };
+        }
+    }
+
+    bool systemIsDark()
+    {
+#ifdef __SWITCH__
+        ColorSetId theme = ColorSetId_Dark;
+        if (R_SUCCEEDED(setsysInitialize()))
+        {
+            setsysGetColorSetId(&theme);
+            setsysExit();
+        }
+        return theme == ColorSetId_Dark;
+#else
+        return true;
+#endif
+    }
+} // namespace palette
+
+std::string resourceDir()
+{
+#ifdef __SWITCH__
+    return "romfs:/";
+#else
+    char* base             = SDL_GetBasePath();
+    const std::string path = std::string(base ? base : "./") + "resources/";
+    SDL_free(base);
+    return path;
+#endif
+}
+
 namespace
 {
     constexpr float PI = 3.14159265358979f;
@@ -104,13 +173,7 @@ bool Gfx::init(std::string& error)
     SDL_RenderSetLogicalSize(renderer_, WIDTH, HEIGHT);
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
 
-#ifdef __SWITCH__
-    const std::string resources = "romfs:/";
-#else
-    char* base                  = SDL_GetBasePath();
-    const std::string resources = std::string(base ? base : "./") + "resources/";
-    SDL_free(base);
-#endif
+    const std::string resources = resourceDir();
     if (!addFace(resources + "font/Inter-Regular.ttf") || !addFace(resources + "material/MaterialIcons-Regular.ttf") ||
         !addFace(resources + "font/Inter-SemiBold.ttf"))
     {

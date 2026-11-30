@@ -119,15 +119,7 @@ namespace
 
     std::string countFiles(size_t n) { return std::to_string(n) + (n == 1 ? " file" : " files"); }
 
-    std::string albumFolder()
-    {
-#ifdef __SWITCH__
-        return "sdmc:/Nintendo/Album";
-#else
-        const char* home = std::getenv("HOME");
-        return std::string(home ? home : "/");
-#endif
-    }
+    std::string albumFolder() { return settings().albumDir; }
 
     std::string& browseFolder()
     {
@@ -182,6 +174,8 @@ namespace
                     g.fillRound(r, 28, p::secondaryContainer);
                 g.icon(glyphs[i], r.x + 32, r.y + r.h / 2, 26, tab == i ? p::primary : p::muted);
                 g.text(names[i], r.x + 58, r.y + 15, 19, tab == i ? p::text : p::muted, Align::Left, tab == i);
+                if (i == 2 && App::get().update().state == App::Update::State::Available)
+                    g.fillCircle(r.x + 44, r.y + 16, 5, p::error); // an update is waiting
                 if (ui.focused(id))
                     ui.focusRing(r, 28);
             }
@@ -479,6 +473,14 @@ namespace
                     if (!v.empty())
                         c.alias = v;
                 });
+            const std::string themeName = s.theme == "dark" ? "Dark" : s.theme == "light" ? "Light" : "Same as the console";
+            if (row("set.theme", "Theme", themeName, -1))
+            {
+                Settings c = s;
+                c.theme    = s.theme == "dark" ? "light" : s.theme == "light" ? "system" : "dark";
+                updateSettings(c);
+                app.applyTheme();
+            }
             section("Receive");
             if (row("set.quick", "Quick Save (accept without asking)", "", s.autoAccept ? 1 : 0))
             {
@@ -493,6 +495,12 @@ namespace
                 editSetting("Folder for received files", s.saveDir, 200, false, [](Settings& c, const std::string& v) {
                     if (!v.empty())
                         c.saveDir = v;
+                });
+            section("Send");
+            if (row("set.album", "Album folder (Media)", s.albumDir, -1))
+                editSetting("Folder the Media card opens", s.albumDir, 200, false, [](Settings& c, const std::string& v) {
+                    if (!v.empty())
+                        c.albumDir = v;
                 });
             section("Network");
             if (row("set.https", "Encryption", "", s.https ? 1 : 0))
@@ -510,6 +518,33 @@ namespace
                             c.port = uint16_t(port);
                     },
                     true);
+            section("Updates");
+            if (row("set.check", "Check for updates at start", "", s.checkUpdates ? 1 : 0))
+            {
+                Settings c     = s;
+                c.checkUpdates = !c.checkUpdates;
+                updateSettings(c);
+            }
+            using State = App::Update::State;
+            const auto& u = app.update();
+            std::string status = "Check now";
+            switch (u.state)
+            {
+                case State::Idle: break;
+                case State::Checking: status = "Checking…"; break;
+                case State::UpToDate: status = "Up to date"; break;
+                case State::Available: status = u.release.tag + " available"; break;
+                case State::Failed: status = u.message; break;
+                case State::Downloading: status = "Downloading " + u.release.tag + "…"; break;
+                case State::Installed: status = "Restart to finish"; break;
+            }
+            if (row("set.version", std::string("Version ") + LOCALSEND_SWITCH_VERSION, status, -1))
+            {
+                if (u.state == State::Available || u.state == State::Downloading || u.state == State::Installed)
+                    app.push(updatePage());
+                else
+                    app.checkForUpdates(false);
+            }
 
             section("About");
             const std::string about = std::string("LocalSend for Nintendo Switch ") + LOCALSEND_SWITCH_VERSION + ", protocol " +
@@ -1016,6 +1051,68 @@ namespace
       private:
         std::string title, text;
     };
+
+    // A newer release: its notes, then download, put in place and restart.
+    class UpdatePage : public Page
+    {
+      public:
+        void draw(Ui& ui) override
+        {
+            using State = App::Update::State;
+            Gfx& g         = ui.gfx;
+            App& app       = App::get();
+            const auto& u  = app.update();
+            const float cx = Gfx::WIDTH / 2;
+            g.logo(cx, 96, 52, u.state == State::Downloading ? ui.time() * 120 : 0, p::primary);
+            g.text("LocalSend " + u.release.tag, cx, 166, 30, p::text, Align::Center, true);
+            g.text(std::string("You have ") + LOCALSEND_SWITCH_VERSION, cx, 210, 18, p::muted, Align::Center);
+
+            const Rect notes { cx - 440, 252, 880, 220 };
+            g.fillRound(notes, 20, p::card);
+            float y = notes.y + 20;
+            for (const auto& line : g.wrap(u.release.notes.empty() ? "No release notes." : u.release.notes, 18, notes.w - 48, 7))
+            {
+                g.text(line, notes.x + 24, y, 18, p::text);
+                y += g.lineHeight(18);
+            }
+
+            ui.group(1);
+            const Rect action { cx - 110, 548, 220, 52 };
+            switch (u.state)
+            {
+                case State::Available:
+                    if (app.canInstallUpdate())
+                    {
+                        if (button(ui, "update.install", action, "Update", Style::Filled, icon::check))
+                            app.installUpdate();
+                    }
+                    else
+                        g.text("Get localsend.nro from github.com/" + std::string(update::REPOSITORY) + "/releases.", cx, 500,
+                            18, p::muted, Align::Center);
+                    break;
+                case State::Downloading:
+                {
+                    const uint64_t done = app.updateDone(), total = app.updateTotal();
+                    progressBar(g, { cx - 400, 500, 800, 12 }, total ? float(double(done) / double(total)) : 0);
+                    g.text(formatBytes(done) + " of " + formatBytes(total), cx, 524, 17, p::muted, Align::Center);
+                    break;
+                }
+                case State::Installed:
+                    g.text("Installed. LocalSend starts again with the new version.", cx, 500, 18, p::text, Align::Center);
+                    if (button(ui, "update.restart", action, "Restart now", Style::Filled, icon::refresh))
+                        app.restart();
+                    break;
+                case State::Failed:
+                    g.text(u.message, cx, 500, 18, p::error, Align::Center, false, 1000);
+                    if (button(ui, "update.retry", action, "Try again", Style::Outlined, icon::refresh))
+                        app.checkForUpdates(false);
+                    break;
+                default: break;
+            }
+        }
+
+        std::vector<Hint> hints() const override { return { { Button::B, "Back" }, { Button::A, "OK" } }; }
+    };
 } // namespace
 
 std::unique_ptr<Page> mainPage() { return std::make_unique<MainPage>(); }
@@ -1033,5 +1130,6 @@ std::unique_ptr<Page> messageDialog(const std::string& title, const std::string&
 {
     return std::make_unique<MessageDialog>(title, text);
 }
+std::unique_ptr<Page> updatePage() { return std::make_unique<UpdatePage>(); }
 
 } // namespace ls::ui

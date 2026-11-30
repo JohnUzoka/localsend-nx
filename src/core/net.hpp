@@ -64,8 +64,9 @@ class Conn
     Conn(const Conn&)            = delete;
     Conn& operator=(const Conn&) = delete;
 
-    // Runs the TLS handshake in the given role. On success every read and write goes through TLS.
-    bool startTls(mbedtls_ssl_config* config, std::string& error);
+    // Runs the TLS handshake in the given role. On success every read and write goes through TLS. A `hostname` is sent
+    // (SNI) and, with a config that checks certificates, must match the server's.
+    bool startTls(mbedtls_ssl_config* config, std::string& error, const std::string& hostname = "");
 
     // >0: bytes read; 0: the peer closed; <0: error or timeout.
     long read(void* buffer, size_t length);
@@ -97,6 +98,11 @@ class Conn
 // certificate fingerprint.
 std::unique_ptr<Conn> connectTo(Identity& identity, const std::string& ip, uint16_t port, bool https,
     const std::string& pin, int timeoutMs, std::string& error);
+
+// Web servers (GitHub): certificates are checked against the CA bundle at `caPath` and the host name. Call once, before
+// connectHost.
+bool setWebCertificates(const std::string& caPath, std::string& error);
+std::unique_ptr<Conn> connectHost(const std::string& host, uint16_t port, int timeoutMs, std::string& error);
 
 // Lets another thread stop a running request: cancel() marks it and aborts the connection in use.
 class CancelToken
