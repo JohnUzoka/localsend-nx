@@ -9,6 +9,12 @@ namespace ls::update
 {
 
 constexpr const char* REPOSITORY = "JohnUzoka/localsend-nx";
+// The release file for this build.
+#ifdef __SWITCH2__
+constexpr const char* ASSET = "localsend-switch2.nro";
+#else
+constexpr const char* ASSET = "localsend.nro";
+#endif
 
 struct Release
 {
@@ -19,7 +25,7 @@ struct Release
     uint64_t size = 0;
 };
 
-// The newest release with a .nro (localsend.nro, or the release's only one). Blocking; false with `error` when there
+// The newest release with this build's .nro (ASSET). Blocking; false with `error` when there
 // is none or GitHub can't be asked.
 bool latest(Release& release, std::string& error);
 

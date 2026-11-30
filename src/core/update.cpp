@@ -78,22 +78,15 @@ bool latest(Release& release, std::string& error)
     release.tag = json["tag_name"].get<std::string>();
     if (json.contains("body") && json["body"].is_string())
         release.notes = json["body"].get<std::string>();
+    // Exactly this build's file: a Switch never takes the Switch 2 one, nor the other way round.
     const nlohmann::json* chosen = nullptr;
-    size_t nros                  = 0;
     for (const auto& asset : json["assets"])
-    {
-        if (!asset.is_object() || !asset.contains("name") || !asset["name"].is_string())
-            continue;
-        const std::string name = toLower(asset["name"].get<std::string>());
-        if (name.size() < 4 || name.compare(name.size() - 4, 4, ".nro") != 0)
-            continue;
-        nros++;
-        if (!chosen || name == "localsend.nro")
+        if (asset.is_object() && asset.contains("name") && asset["name"].is_string() &&
+            toLower(asset["name"].get<std::string>()) == ASSET)
             chosen = &asset;
-    }
-    if (!chosen || (nros > 1 && toLower((*chosen)["name"].get<std::string>()) != "localsend.nro"))
+    if (!chosen)
     {
-        error = release.tag + " has no localsend.nro.";
+        error = release.tag + " has no " + ASSET + ".";
         return false;
     }
     if (chosen->contains("browser_download_url") && (*chosen)["browser_download_url"].is_string())

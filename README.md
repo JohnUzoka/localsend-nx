@@ -52,14 +52,29 @@ too (tap to select, drag lists). In the file picker, Y picks every file in the f
 
 The app writes `sdmc:/config/localsend/log.txt` on each start, for troubleshooting.
 
+### Switch 2 (untested)
+
+`localsend-switch2.nro` is a native Switch 2 build for [kaiHEN](https://github.com/ouncebrew/kaihen) (ounce-hbmenu):
+the same app built with libounce (kaiHEN's libnx) and drawing through OunceVK's EGL. It has not been run on a Switch 2
+yet; reports are welcome. It updates itself only to a release's `localsend-switch2.nro`, and the Switch build only to
+`localsend.nro`.
+
 ## Building
 
 Everything builds in Docker; nothing gets installed on the host.
 
 ```sh
 scripts/build.sh switch    # -> build_switch/localsend.nro (devkitpro/devkita64 image)
+scripts/build.sh switch2   # -> build_switch2/localsend-switch2.nro (docker/switch2.Dockerfile)
 scripts/build.sh desktop   # -> build/localsend, a Linux build for trying it without a console
 ```
+
+The Switch 2 image is devkitPro's with the Switch 2 devkit installed by
+[ounce-devkit](https://github.com/ouncebrew/ounce-devkit) at a pinned commit, plus SDL2 2.28.5 built for it (the
+Switch 2 devkit has none) from devkitPro's Switch patch, pointed at libounce and OunceVK. No emulator runs kaiHEN
+homebrew, so the build ends by checking what files can tell: libounce's OUN0 mark in the `.nro` (ounce-hbmenu warns
+about programs without it) and that the link map has libounce, OunceVK and the Switch 2 SDL2, and nothing from libnx
+or Switch 1 Mesa.
 
 The desktop build uses the same code; keys stand in for buttons (arrows, Enter = A, Esc = B, X, Y, Q/E = L/R,
 P = +) and the terminal for the keyboard. It keeps its settings in `~/.config/localsend-switch`, and its Docker image

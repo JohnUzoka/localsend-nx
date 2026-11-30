@@ -1115,7 +1115,7 @@ namespace
                             app.installUpdate();
                     }
                     else
-                        g.text("Get localsend.nro from github.com/" + std::string(update::REPOSITORY) + "/releases.", cx, 500,
+                        g.text("Get " + std::string(update::ASSET) + " from github.com/" + std::string(update::REPOSITORY) + "/releases.", cx, 500,
                             18, p::muted, Align::Center);
                     break;
                 case State::Downloading:

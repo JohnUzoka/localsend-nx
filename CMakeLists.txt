@@ -20,7 +20,15 @@ if (NINTENDO_SWITCH)
     target_link_libraries(localsend PRIVATE ${SDL_STATIC_LDFLAGS} mbedtls mbedx509 mbedcrypto Threads::Threads)
 
     nx_generate_nacp(localsend.nacp NAME "LocalSend" AUTHOR "JohnUzoka" VERSION "${PROJECT_VERSION}")
+    # Switch 2 (libounce's toolchain sets NINTENDO_SWITCH2): its own .nro, released next to the Switch one. The link map
+    # lets scripts/build.sh check that nothing from libnx or Switch 1 Mesa got in.
+    set(NRO localsend.nro)
+    if (NINTENDO_SWITCH2)
+        set(NRO localsend-switch2.nro)
+        target_link_options(localsend PRIVATE -Wl,-Map=${CMAKE_BINARY_DIR}/localsend.map)
+    endif ()
     nx_create_nro(localsend
+        OUTPUT ${NRO}
         NACP localsend.nacp
         ICON ${CMAKE_CURRENT_SOURCE_DIR}/resources/icon/icon.jpg
         ROMFS ${CMAKE_CURRENT_SOURCE_DIR}/resources)
