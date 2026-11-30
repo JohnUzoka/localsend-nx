@@ -19,7 +19,7 @@ if (NINTENDO_SWITCH)
     target_include_directories(localsend PRIVATE ${SDL_STATIC_INCLUDE_DIRS})
     target_link_libraries(localsend PRIVATE ${SDL_STATIC_LDFLAGS} mbedtls mbedx509 mbedcrypto Threads::Threads)
 
-    nx_generate_nacp(localsend.nacp NAME "LocalSend" AUTHOR "LocalSend for Switch" VERSION "${PROJECT_VERSION}")
+    nx_generate_nacp(localsend.nacp NAME "LocalSend" AUTHOR "JohnUzoka" VERSION "${PROJECT_VERSION}")
     nx_create_nro(localsend
         NACP localsend.nacp
         ICON ${CMAKE_CURRENT_SOURCE_DIR}/resources/icon/icon.jpg
