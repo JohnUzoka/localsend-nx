@@ -135,6 +135,8 @@ class App
 // Pages (pages.cpp)
 std::unique_ptr<Page> mainPage();
 std::unique_ptr<Page> pickerPage(const std::string& folder);
+// Browses folders from `start`; `choose` gets the one the user picks.
+std::unique_ptr<Page> folderPage(const std::string& start, std::function<void(const std::string&)> choose);
 std::unique_ptr<Page> sendPage(const Device& target, std::vector<std::string> files, std::string text);
 std::unique_ptr<Page> receivePage();
 // `answer` is called once, with the user's choice.

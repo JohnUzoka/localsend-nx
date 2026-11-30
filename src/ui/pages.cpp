@@ -498,10 +498,11 @@ namespace
                 });
             section("Send");
             if (row("set.album", "Album folder (Media)", s.albumDir, -1))
-                editSetting("Folder the Media card opens", s.albumDir, 200, false, [](Settings& c, const std::string& v) {
-                    if (!v.empty())
-                        c.albumDir = v;
-                });
+                app.push(folderPage(s.albumDir, [](const std::string& folder) {
+                    Settings c = settings();
+                    c.albumDir = folder;
+                    updateSettings(c);
+                }));
             section("Network");
             if (row("set.https", "Encryption", "", s.https ? 1 : 0))
             {
@@ -578,6 +579,13 @@ namespace
             open(folder);
         }
 
+        // Folder mode: only folders are listed, and X or "Use this folder" hands the open one to `choose`.
+        PickerPage(const std::string& folder, std::function<void(const std::string&)> choose)
+            : choose(std::move(choose))
+        {
+            open(isDirectory(folder) ? folder : rootFolder());
+        }
+
         void draw(Ui& ui) override
         {
             Gfx& g = ui.gfx;
@@ -587,8 +595,9 @@ namespace
                 next.clear();
                 ui.setFocus("");
             }
-            g.text("Pick files", PADDING, 20, 28, p::text, Align::Left, true);
-            g.text(folder + "   ·   " + std::to_string(picked.size()) + " picked", PADDING, 62, 17, p::muted, Align::Left, false, 640);
+            g.text(choose ? "Pick a folder" : "Pick files", PADDING, 20, 28, p::text, Align::Left, true);
+            g.text(choose ? folder : folder + "   ·   " + std::to_string(picked.size()) + " picked", PADDING, 62, 17, p::muted,
+                Align::Left, false, 640);
             ui.group(1);
             float x = Gfx::WIDTH - PADDING;
             const auto top = [&](const std::string& id, const std::string& label, Style style) {
@@ -598,9 +607,9 @@ namespace
                 x -= 12;
                 return clicked;
             };
-            if (top("picker.done", "Done", Style::Filled))
+            if (top("picker.done", choose ? "Use this folder" : "Done", Style::Filled))
                 finish();
-            if (top("picker.album", "Album", Style::Tonal))
+            if (!choose && top("picker.album", "Album", Style::Tonal))
                 next = albumFolder();
 #ifdef __SWITCH__
             if (top("picker.sd", "SD card", Style::Tonal))
@@ -612,7 +621,7 @@ namespace
             g.clip(view);
             ui.scrollRegion(1);
             if (entries.empty())
-                g.text("Nothing here.", Gfx::WIDTH / 2, 300, 20, p::muted, Align::Center);
+                g.text(choose ? "No folders here." : "Nothing here.", Gfx::WIDTH / 2, 300, 20, p::muted, Align::Center);
             for (size_t i = 0; i < entries.size(); i++)
             {
                 const Entry& e = entries[i];
@@ -673,7 +682,7 @@ namespace
                 finish();
                 return true;
             }
-            if (b == Button::Y)
+            if (b == Button::Y && !choose)
             {
                 for (const Entry& e : entries)
                     if (!e.folder && std::find(picked.begin(), picked.end(), join(e.name)) == picked.end())
@@ -685,6 +694,8 @@ namespace
 
         std::vector<Hint> hints() const override
         {
+            if (choose)
+                return { { Button::X, "Use this folder" }, { Button::B, "Up" }, { Button::A, "Open" } };
             return { { Button::Y, "Pick all here" }, { Button::X, "Done" }, { Button::B, "Up" }, { Button::A, "Open / pick" } };
         }
 
@@ -702,6 +713,16 @@ namespace
             return folder + (!folder.empty() && folder.back() == '/' ? "" : "/") + name;
         }
 
+        static std::string rootFolder()
+        {
+#ifdef __SWITCH__
+            return "sdmc:/";
+#else
+            const char* home = std::getenv("HOME");
+            return home ? home : "/";
+#endif
+        }
+
         // The folder above, "" at the top ("sdmc:/", "/").
         static std::string parentOf(std::string path)
         {
@@ -716,9 +737,10 @@ namespace
 
         void open(const std::string& path)
         {
-            folder         = path;
-            browseFolder() = path;
-            scroll         = 0;
+            folder = path;
+            if (!choose)
+                browseFolder() = path;
+            scroll = 0;
             entries.clear();
             if (DIR* dir = ::opendir(path.c_str()))
             {
@@ -735,6 +757,8 @@ namespace
                         e.folder = S_ISDIR(info.st_mode);
                         e.size   = e.folder ? 0 : uint64_t(info.st_size);
                     }
+                    if (choose && !e.folder)
+                        continue;
                     entries.push_back(e);
                     if (entries.size() >= MOST)
                         break;
@@ -748,13 +772,17 @@ namespace
 
         void finish()
         {
-            App::get().setSelection(picked);
+            if (choose)
+                choose(folder);
+            else
+                App::get().setSelection(picked);
             closed = true;
         }
 
         std::string folder, next;
         std::vector<Entry> entries;
         std::vector<std::string> picked;
+        std::function<void(const std::string&)> choose;
         float scroll = 0;
     };
 
@@ -1117,6 +1145,10 @@ namespace
 
 std::unique_ptr<Page> mainPage() { return std::make_unique<MainPage>(); }
 std::unique_ptr<Page> pickerPage(const std::string& folder) { return std::make_unique<PickerPage>(folder); }
+std::unique_ptr<Page> folderPage(const std::string& start, std::function<void(const std::string&)> choose)
+{
+    return std::make_unique<PickerPage>(start, std::move(choose));
+}
 std::unique_ptr<Page> sendPage(const Device& target, std::vector<std::string> files, std::string text)
 {
     return std::make_unique<SendPage>(target, std::move(files), std::move(text));
